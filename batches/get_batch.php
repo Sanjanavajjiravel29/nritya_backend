@@ -48,7 +48,7 @@ $studStmt = $conn->prepare(
             (SELECT COUNT(*) FROM attendance a WHERE a.batch_id = ? AND a.student_id = u.id) as total_classes
      FROM batch_students bs
      JOIN users u ON bs.student_id = u.id
-     WHERE bs.batch_id = ? AND bs.status = 'Active'
+     WHERE bs.batch_id = ? AND bs.status = 'Active' AND u.role = 'student' AND u.status = 'active'
      ORDER BY u.full_name ASC"
 );
 $studStmt->bind_param("iii", $batchId, $batchId, $batchId);

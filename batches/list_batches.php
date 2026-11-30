@@ -36,7 +36,13 @@ $query = "
            b.capacity, b.studio, b.days, b.start_time, b.end_time, 
            b.monthly_tuition, b.status, b.created_at,
            u.full_name as instructor_name, u.staff_role as instructor_role,
-           (SELECT COUNT(*) FROM batch_students bs WHERE bs.batch_id = b.id AND bs.status = 'Active') as enrolled_count
+           (SELECT COUNT(*)
+            FROM batch_students bs
+            JOIN users su ON bs.student_id = su.id
+            WHERE bs.batch_id = b.id
+              AND bs.status = 'Active'
+              AND su.role = 'student'
+              AND su.status = 'active') as enrolled_count
     FROM batches b
     LEFT JOIN users u ON b.instructor_id = u.id
     WHERE 1=1
