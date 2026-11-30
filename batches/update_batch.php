@@ -56,7 +56,7 @@ $studio = isset($data["studio"]) ? trim($data["studio"]) : $existing["studio"];
 $days = isset($data["days"]) ? (is_array($data["days"]) ? implode(", ", $data["days"]) : trim($data["days"])) : $existing["days"];
 $startTime = isset($data["start_time"]) ? trim($data["start_time"]) : $existing["start_time"];
 $endTime = isset($data["end_time"]) ? trim($data["end_time"]) : $existing["end_time"];
-$monthlyTuition = isset($data["monthly_tuition"]) ? trim($data["monthly_tuition"]) : $existing["monthly_tuition"];
+$monthlyTuition = normalizeCurrencyString(isset($data["monthly_tuition"]) ? trim($data["monthly_tuition"]) : $existing["monthly_tuition"]);
 $status = isset($data["status"]) ? trim($data["status"]) : $existing["status"];
 
 $stmt = $conn->prepare(

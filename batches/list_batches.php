@@ -87,12 +87,14 @@ while ($row = $result->fetch_assoc()) {
     $row["enrolled_count"] = $enrolled;
     $row["spaces_left"] = $spaces;
     $row["enrollment_badge"] = "{$enrolled} enrolled · {$spaces} spaces";
-    $row["schedule"] = "{$row['days']} · {$row['start_time']}–{$row['end_time']}";
+    $hasSchedule = !empty(trim((string)($row["days"] ?? ""))) && !empty(trim((string)($row["start_time"] ?? ""))) && !empty(trim((string)($row["end_time"] ?? "")));
+    $row["schedule"] = $hasSchedule ? "{$row['days']} · {$row['start_time']}–{$row['end_time']}" : "Schedule not assigned";
+    $row["monthly_tuition"] = normalizeCurrencyString($row["monthly_tuition"]);
     $row["studio_badge"] = $row["studio"];
     $row["student_count_badge"] = "{$enrolled} students";
 
     // Split days into array
-    $row["days_list"] = array_map('trim', explode(',', $row["days"]));
+    $row["days_list"] = !empty(trim((string)($row["days"] ?? ""))) ? array_map('trim', explode(',', $row["days"])) : [];
 
     $batches[] = $row;
 }

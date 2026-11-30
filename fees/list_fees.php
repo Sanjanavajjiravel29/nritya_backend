@@ -31,6 +31,24 @@ if ($authUser["role"] === "student") {
     respond(false, "Access denied. Unauthorized role.", 403);
 }
 
+// When no user/status filters are set (standard Admin view), return the unified academy summary + normalized lists
+if ($authUser["role"] === "admin" && !$userId && !$status) {
+    $summary = getAcademyFinancialSummary($conn);
+    $studentFeeRecords = ($recordType === "staff_salary") ? [] : $summary["student_fees"];
+    $staffSalaryRecords = ($recordType === "student_fee") ? [] : $summary["staff_salaries"];
+    $allRecords = array_merge($studentFeeRecords, $staffSalaryRecords);
+
+    respond(true, "Fee records retrieved successfully.", 200, [
+        "total_records" => count($allRecords),
+        "student_fees" => $studentFeeRecords,
+        "staff_salaries" => $staffSalaryRecords,
+        "records" => $allRecords,
+        "fee_summary" => $summary["fee_summary"],
+        "salary_summary" => $summary["salary_summary"]
+    ]);
+}
+
+// Filtered query path (student self-view or admin filtered query)
 $query = "
     SELECT f.*, 
            u.full_name as user_name, u.username, u.email, u.role as user_role, u.staff_role,
@@ -76,6 +94,7 @@ $staffSalaryRecords = [];
 $allRecords = [];
 
 while ($row = $result->fetch_assoc()) {
+    $amtInt = parseMoneyAmount($row["amount"]);
     $isPaid = (strtolower($row["status"]) === "paid");
     $item = [
         "id" => (int)$row["id"],
@@ -87,7 +106,8 @@ while ($row = $result->fetch_assoc()) {
         "batch_id" => $row["batch_id"] ? (int)$row["batch_id"] : null,
         "batch_name" => $row["batch_name"],
         "title" => $row["title"],
-        "amount" => $row["amount"],
+        "amount" => ($amtInt > 0) ? formatRupeeAmount($amtInt) : normalizeCurrencyString($row["amount"]),
+        "amount_numeric" => $amtInt,
         "due_date" => $row["due_date"] ?? "Due upon receipt",
         "status" => ucfirst(strtolower($row["status"])),
         "is_paid" => $isPaid,

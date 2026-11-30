@@ -69,6 +69,8 @@ if (!$profile) {
 // Mask sensitive financial data
 if ($authUser["role"] !== "admin" && (int)$authUser["id"] !== (int)$profile["id"]) {
     unset($profile["monthly_salary"]);
+} elseif (!empty($profile["monthly_salary"])) {
+    $profile["monthly_salary"] = normalizeCurrencyString($profile["monthly_salary"]);
 }
 
 $profile["profile_image_url"] = formatMediaUrl($profile["profile_image"]);

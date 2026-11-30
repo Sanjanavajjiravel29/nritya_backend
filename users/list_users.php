@@ -96,6 +96,8 @@ while ($row = $result->fetch_assoc()) {
     // Hide confidential salary unless caller is Admin or viewing self
     if ($authUser["role"] !== "admin" && (int)$row["id"] !== (int)$authUser["id"]) {
         $row["monthly_salary"] = null;
+    } elseif (!empty($row["monthly_salary"])) {
+        $row["monthly_salary"] = normalizeCurrencyString($row["monthly_salary"]);
     }
 
     // Compute initials

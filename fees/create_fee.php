@@ -33,13 +33,11 @@ if (!in_array($status, $validStatuses, true)) {
     respond(false, "Invalid status. Allowed values: Paid, Pending, Overdue, Calculated.", 400);
 }
 
-$cleanAmount = preg_replace('/[^0-9]/', '', $amount);
-if (empty($amount) || $cleanAmount === "" || (int)$cleanAmount <= 0) {
+$cleanAmount = parseMoneyAmount($amount);
+if (empty($amount) || $cleanAmount <= 0) {
     respond(false, "A valid positive fee amount is required.", 400);
 }
-if (!str_starts_with($amount, '₹')) {
-    $amount = '₹' . number_format((int)$cleanAmount);
-}
+$amount = formatRupeeAmount($cleanAmount);
 
 // If userId is missing, try looking up via identifier or name
 if (!$userId && $userIdentifier !== "") {

@@ -12,88 +12,53 @@ if ($_SERVER["REQUEST_METHOD"] !== "GET") {
 // Strictly restricted to authenticated Admin accounts only
 $adminUser = requireRole('admin');
 
-// 1. Total Enrolled Students
-$studRes = $conn->query("SELECT COUNT(*) as cnt FROM users WHERE role = 'student' AND status = 'active'");
-$enrolledStudentsCount = (int)$studRes->fetch_assoc()["cnt"];
+$summary = getAcademyFinancialSummary($conn);
+$counts = $summary["counts"];
+$feeSummary = $summary["fee_summary"];
+$salarySummary = $summary["salary_summary"];
 
-// 2. Active Staff / Instructors
-$staffRes = $conn->query("SELECT COUNT(*) as cnt FROM users WHERE role IN ('instructor', 'admin') AND status = 'active'");
-$activeStaffCount = (int)$staffRes->fetch_assoc()["cnt"];
-
-// 3. Active Batches
-$batchRes = $conn->query("SELECT COUNT(*) as cnt FROM batches WHERE status = 'Active'");
-$activeBatchesCount = (int)$batchRes->fetch_assoc()["cnt"];
-
-// 4. Staff Salary Total
-$salaryRes = $conn->query("SELECT monthly_salary FROM users WHERE role = 'instructor' AND status = 'active'");
-$salaryTotal = 0;
-while ($sRow = $salaryRes->fetch_assoc()) {
-    $cleanNum = preg_replace('/[^0-9]/', '', $sRow["monthly_salary"]);
-    if (!empty($cleanNum)) {
-        $salaryTotal += (int)$cleanNum;
-    }
+// Latest Published Announcement
+$annRes = $conn->query(
+    "SELECT title, body, event_date, venue
+     FROM announcements
+     WHERE COALESCE(status, 'Published') = 'Published'
+     ORDER BY id DESC LIMIT 1"
+);
+$ann = $annRes ? $annRes->fetch_assoc() : null;
+if ($ann) {
+    $datePart = !empty($ann["event_date"]) ? " on " . $ann["event_date"] : "";
+    $venuePart = !empty($ann["venue"]) ? " · " . $ann["venue"] : "";
+    $recitalNotice = "Latest Program: " . $ann["title"] . $datePart . $venuePart;
+} else {
+    $recitalNotice = "No published academy programs at the moment.";
 }
-$calculatedSalaryTotal = "₹" . number_format($salaryTotal ?: 180000);
-
-// 5. Fee Collection Metrics
-$feeRes = $conn->query("SELECT amount, status FROM fees_records WHERE record_type = 'student_fee'");
-$collectedTotal = 0;
-$pendingTotal = 0;
-$overdueTotal = 0;
-$totalBilled = 0;
-$invoiceCount = 0;
-
-while ($fRow = $feeRes->fetch_assoc()) {
-    $invoiceCount++;
-    $clean = (int)preg_replace('/[^0-9]/', '', $fRow["amount"]);
-    $totalBilled += $clean;
-    $st = strtolower($fRow["status"]);
-    if ($st === "paid") {
-        $collectedTotal += $clean;
-    } elseif ($st === "overdue") {
-        $overdueTotal += $clean;
-    } else {
-        $pendingTotal += $clean;
-    }
-}
-
-// Fallback to sample stats if database is brand new
-if ($totalBilled == 0) {
-    $totalBilled = 187200;
-    $collectedTotal = 132000;
-    $pendingTotal = 43200;
-    $overdueTotal = 12000;
-    $invoiceCount = 78;
-}
-
-$collectionPct = ($totalBilled > 0) ? round(($collectedTotal / $totalBilled) * 100) : 71;
-$collectionProgress = ($totalBilled > 0) ? round($collectedTotal / $totalBilled, 2) : 0.71;
-
-// 6. Latest Announcement
-$annRes = $conn->query("SELECT title, body, event_date FROM announcements ORDER BY id DESC LIMIT 1");
-$ann = $annRes->fetch_assoc();
-$recitalNotice = $ann ? ("Program Announcement: " . $ann["title"] . " on " . $ann["event_date"] . ". " . substr($ann["body"], 0, 80) . "...") : "Program Announcement: Autumn recital on 18 October. Fee collection and registration controlled by Admin.";
 
 respond(true, "Admin dashboard statistics retrieved successfully.", 200, [
-    "overview_badge" => "ADMIN CONTROL PANEL",
-    "enrolled_students_count" => (string)$enrolledStudentsCount,
-    "active_staff_count" => (string)$activeStaffCount,
-    "active_batches_count" => (string)$activeBatchesCount,
-    "calculated_salary_total" => $calculatedSalaryTotal,
+    "overview_badge" => "",
+    "enrolled_students_count" => (string)$counts["enrolled_students_count"],
+    "batch_enrollments_count" => (string)$counts["batch_enrollments_count"],
+    "active_instructors_count" => (string)$counts["active_instructors_count"],
+    "active_staff_count" => (string)$counts["active_staff_count"],
+    "active_batches_count" => (string)$counts["active_batches_count"],
+    "calculated_salary_total" => $salarySummary["total_payable_display"],
+    "salary_paid_total" => $salarySummary["total_paid_display"],
+    "salary_outstanding_total" => $salarySummary["outstanding_salary_display"],
     "fee_collection" => [
-        "title" => date("F") . " fee collection",
-        "fee_percentage_text" => "{$collectionPct}% collected",
-        "total_collected_amount" => "₹" . number_format($collectedTotal),
-        "total_billed_text" => "of ₹" . number_format($totalBilled) . " billed · {$invoiceCount} invoices",
-        "collection_progress" => $collectionProgress,
-        "pending_amount_text" => "Pending ₹" . number_format($pendingTotal),
-        "overdue_amount_text" => "Overdue ₹" . number_format($overdueTotal)
+        "title" => "Fee collection summary",
+        "fee_percentage_text" => "{$feeSummary['collection_pct']}% collected",
+        "total_collected_amount" => $feeSummary["total_collected_display"],
+        "total_billed_text" => "of {$feeSummary['total_billed_display']} billed · {$feeSummary['total_invoices']} invoices",
+        "collection_progress" => $feeSummary["collection_progress"],
+        "pending_amount_text" => "Pending {$feeSummary['pending_amount_display']}",
+        "overdue_amount_text" => "Overdue {$feeSummary['overdue_amount_display']}"
     ],
     "quick_controls" => [
-        ["title" => "Manage Batches & Name Lists", "subtitle" => "Student & staff rosters", "action" => "batches"],
-        ["title" => "Fees & Salary Calculation", "subtitle" => "Fee management & staff payout calculations", "action" => "fees"],
-        ["title" => "Publish Program Announcement", "subtitle" => "Recital, workshop & exam notices", "action" => "announcement"],
-        ["title" => "View Class Schedule & Timetable", "subtitle" => "Academy class schedule and studio availability", "action" => "schedule"]
+        ["title" => "Reference Video Library", "subtitle" => "Foundation Adavu demonstration videos & AI references", "action" => "reference_library"],
+        ["title" => "Manage Batches & Name Lists", "subtitle" => "Student & staff rosters", "action" => "nav_page_30"],
+        ["title" => "Mark & Review Attendance", "subtitle" => "Batch student attendance records", "action" => "attendance"],
+        ["title" => "Fees & Salary Calculation", "subtitle" => "Fee management & staff payout calculations", "action" => "nav_page_31"],
+        ["title" => "Publish Program Announcement", "subtitle" => "Create, schedule & publish academy programs", "action" => "add_announcement"],
+        ["title" => "View Class Schedule & Timetable", "subtitle" => "Academy class schedule and studio availability", "action" => "nav_schedule"]
     ],
     "recital_notice" => $recitalNotice
 ]);

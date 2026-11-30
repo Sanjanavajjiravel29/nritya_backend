@@ -25,7 +25,7 @@ $studio = trim($data["studio"] ?? "Studio 1");
 $days = $data["days"] ?? "Tue, Thu, Sat";
 $startTime = trim($data["start_time"] ?? "6:00 PM");
 $endTime = trim($data["end_time"] ?? "7:00 PM");
-$monthlyTuition = trim($data["monthly_tuition"] ?? "₹2,400");
+$monthlyTuition = normalizeCurrencyString($data["monthly_tuition"] ?? "₹2,400");
 $status = trim($data["status"] ?? "Active");
 
 if ($batchName === "") {

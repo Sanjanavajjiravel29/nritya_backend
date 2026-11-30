@@ -40,7 +40,7 @@ $email = isset($data["email"]) ? strtolower(trim($data["email"])) : $existing["e
 $mobile = isset($data["mobile"]) ? trim($data["mobile"]) : $existing["mobile"];
 $role = isset($data["role"]) ? strtolower(trim($data["role"])) : $existing["role"];
 $staffRole = isset($data["staff_role"]) ? trim($data["staff_role"]) : $existing["staff_role"];
-$monthlySalary = isset($data["monthly_salary"]) ? trim($data["monthly_salary"]) : $existing["monthly_salary"];
+$monthlySalary = normalizeCurrencyString(isset($data["monthly_salary"]) ? trim($data["monthly_salary"]) : $existing["monthly_salary"]);
 $batchId = array_key_exists("batch_id", $data) ? ($data["batch_id"] !== "" ? (int)$data["batch_id"] : null) : $existing["batch_id"];
 $bio = isset($data["bio"]) ? trim($data["bio"]) : $existing["bio"];
 $status = isset($data["status"]) ? strtolower(trim($data["status"])) : $existing["status"];

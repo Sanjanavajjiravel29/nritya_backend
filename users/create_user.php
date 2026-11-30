@@ -24,7 +24,7 @@ $role = strtolower(trim($data["role"] ?? "student"));
 $batchId = !empty($data["batch_id"]) ? (int)$data["batch_id"] : null;
 $batchName = trim($data["batch_name"] ?? "");
 $staffRole = trim($data["staff_role"] ?? "");
-$monthlySalary = trim($data["monthly_salary"] ?? "");
+$monthlySalary = normalizeCurrencyString($data["monthly_salary"] ?? "");
 $bio = trim($data["bio"] ?? "");
 
 // Explicitly validate role
