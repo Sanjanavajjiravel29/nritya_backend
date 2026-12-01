@@ -47,6 +47,33 @@ if ($user["status"] === "inactive") {
     respond(false, "This account is inactive. Please contact your academy administrator.", 403);
 }
 
+// Backfill active enrolled batch for students if users.batch_id was null
+if ($user["role"] === "student" && empty($user["batch_name"])) {
+    $ebStmt = $conn->prepare(
+        "SELECT b.id as batch_id, b.batch_name, b.dance_style, b.level, b.studio, b.days, b.start_time, b.end_time
+         FROM batch_students bs
+         JOIN batches b ON bs.batch_id = b.id
+         WHERE bs.student_id = ? AND bs.status = 'Active'
+         ORDER BY bs.id ASC LIMIT 1"
+    );
+    if ($ebStmt) {
+        $ebStmt->bind_param("i", $user["id"]);
+        $ebStmt->execute();
+        $ebRow = $ebStmt->get_result()->fetch_assoc();
+        $ebStmt->close();
+        if ($ebRow) {
+            $user["batch_id"] = (int)$ebRow["batch_id"];
+            $user["batch_name"] = $ebRow["batch_name"];
+            $user["dance_style"] = $ebRow["dance_style"];
+            $user["level"] = $ebRow["level"];
+            $user["studio"] = $ebRow["studio"];
+            $user["days"] = $ebRow["days"];
+            $user["start_time"] = $ebRow["start_time"];
+            $user["end_time"] = $ebRow["end_time"];
+        }
+    }
+}
+
 // Generate cryptographically secure token and store its SHA-256 hash
 $tokenData = generateAuthToken($conn, $user["id"]);
 

@@ -41,13 +41,26 @@ if (!$student) {
     respond(false, "Student user not found.", 404);
 }
 
-if (!$batchId && !empty($student["batch_id"])) {
+// Authoritative homework validation (prevents mismatched batch/reference comparison)
+if ($homeworkId) {
+    $hwChk = $conn->prepare("SELECT id, batch_id, is_ai_evaluable, reference_id FROM homework WHERE id = ? LIMIT 1");
+    $hwChk->bind_param("i", $homeworkId);
+    $hwChk->execute();
+    $hwMeta = $hwChk->get_result()->fetch_assoc();
+    $hwChk->close();
+
+    if (!$hwMeta) {
+        respond(false, "Assigned homework not found.", 404);
+    }
+    $batchId = (int)$hwMeta["batch_id"];
+} elseif (!$batchId && !empty($student["batch_id"])) {
     $batchId = (int)$student["batch_id"];
 }
 
 // Verify batch enrollment if student
 if ($authUser["role"] === "student" && $batchId) {
-    if (!isStudentEnrolledInBatch($conn, $batchId, (int)$authUser["id"])) {
+    $enrolledBatches = getStudentBatchIds($conn, (int)$authUser["id"]);
+    if (!in_array((int)$batchId, $enrolledBatches, true)) {
         respond(false, "Access denied. You are not enrolled in this batch.", 403);
     }
 }

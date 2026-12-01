@@ -111,7 +111,7 @@ while ($row = $result->fetch_assoc()) {
     
     // Check if authenticated student has submitted
     if ($authUser["role"] === "student") {
-        $subStmt = $conn->prepare("SELECT id, status, video_url, submitted_at FROM homework_submissions WHERE homework_id = ? AND student_id = ? ORDER BY id DESC LIMIT 1");
+        $subStmt = $conn->prepare("SELECT hs.id, hs.status, hs.video_url, hs.submitted_at, ai.status AS ai_status, ai.error_message AS ai_error_message, EXISTS(SELECT 1 FROM homework_reviews r WHERE r.submission_id = hs.id AND r.status = 'Published') AS has_published_review FROM homework_submissions hs LEFT JOIN ai_movement_analyses ai ON ai.submission_id = hs.id WHERE hs.homework_id = ? AND hs.student_id = ? ORDER BY hs.id DESC LIMIT 1");
         $subStmt->bind_param("ii", $row["id"], $authUser["id"]);
         $subStmt->execute();
         $sub = $subStmt->get_result()->fetch_assoc();
@@ -119,6 +119,7 @@ while ($row = $result->fetch_assoc()) {
 
         if ($sub) {
             $sub["full_video_url"] = formatMediaUrl($sub["video_url"]);
+            $sub["has_published_review"] = (bool)$sub["has_published_review"];
         }
         $row["my_submission"] = $sub;
         $row["is_submitted"] = (bool)$sub;

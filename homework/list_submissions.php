@@ -40,11 +40,13 @@ $query = "
            s.file_name, s.file_details, s.student_note, s.status, s.submitted_at,
            u.full_name as student_name, u.email as student_email, u.profile_image as student_image,
            b.batch_name, b.level as batch_level,
-           r.id as review_id, r.feedback, r.next_step, r.reviewed_at
+           r.id as review_id, r.feedback, r.next_step, r.status as review_status, r.reviewed_at,
+           inst.full_name as reviewer_name
     FROM homework_submissions s
     JOIN users u ON s.student_id = u.id
     LEFT JOIN batches b ON s.batch_id = b.id
     LEFT JOIN homework_reviews r ON r.submission_id = s.id
+    LEFT JOIN users inst ON r.instructor_id = inst.id
     WHERE 1=1
 ";
 
@@ -94,6 +96,19 @@ while ($row = $result->fetch_assoc()) {
     $initials = strtoupper(substr($nameParts[0], 0, 1) . (isset($nameParts[1]) ? substr($nameParts[1], 0, 1) : ""));
     $row["student_initials"] = $initials;
     $row["student_and_level"] = "{$row['student_name']} · {$row['batch_level']}";
+
+    // Never expose unpublished/draft instructor reviews to students
+    $isPublishedReview = !empty($row["review_id"]) && strtolower((string)($row["review_status"] ?? "")) === "published";
+    if ($authUser["role"] === "student" && !$isPublishedReview) {
+        $row["review_id"] = null;
+        $row["feedback"] = null;
+        $row["next_step"] = null;
+        $row["reviewed_at"] = null;
+        $row["reviewer_name"] = null;
+        $row["has_review"] = false;
+    } else {
+        $row["has_review"] = !empty($row["review_id"]);
+    }
 
     // Time ago formatted string
     $timeAgo = date("j M, g:i A", strtotime($row["submitted_at"]));

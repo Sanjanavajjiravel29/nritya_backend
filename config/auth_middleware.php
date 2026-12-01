@@ -242,15 +242,30 @@ function getInstructorBatchIds($conn, $instructorId) {
  * Returns list of batch IDs a student is enrolled in.
  */
 function getStudentBatchIds($conn, $studentId) {
+    $ids = [];
     $stmt = $conn->prepare("SELECT batch_id FROM batch_students WHERE student_id = ? AND status = 'Active'");
     $stmt->bind_param("i", $studentId);
     $stmt->execute();
     $res = $stmt->get_result();
-    $ids = [];
     while ($row = $res->fetch_assoc()) {
         $ids[] = (int)$row["batch_id"];
     }
     $stmt->close();
-    return $ids;
+
+    // Also include primary users.batch_id if valid in batches and not already present
+    $uStmt = $conn->prepare(
+        "SELECT u.batch_id FROM users u JOIN batches b ON u.batch_id = b.id WHERE u.id = ? LIMIT 1"
+    );
+    if ($uStmt) {
+        $uStmt->bind_param("i", $studentId);
+        $uStmt->execute();
+        $uRow = $uStmt->get_result()->fetch_assoc();
+        $uStmt->close();
+        if ($uRow && !empty($uRow["batch_id"])) {
+            $ids[] = (int)$uRow["batch_id"];
+        }
+    }
+
+    return array_values(array_unique(array_filter($ids, fn($v) => $v > 0)));
 }
 ?>

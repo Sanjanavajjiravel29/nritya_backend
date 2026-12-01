@@ -46,9 +46,11 @@ $stmt = $conn->prepare(
     "SELECT u.id, u.full_name, u.username, u.mobile, u.email, u.role, 
             u.staff_role, u.monthly_salary, u.batch_id, u.bio, u.status, 
             u.profile_image, u.created_at,
-            b.batch_name, b.dance_style, b.level, b.studio, b.days, b.start_time, b.end_time
+            b.batch_name, b.dance_style, b.level, b.studio, b.days, b.start_time, b.end_time,
+            inst.full_name as instructor_name
      FROM users u
      LEFT JOIN batches b ON u.batch_id = b.id
+     LEFT JOIN users inst ON b.instructor_id = inst.id
      WHERE u.id = ?
      LIMIT 1"
 );
@@ -65,6 +67,46 @@ $stmt->close();
 if (!$profile) {
     respond(false, "User not found.", 404);
 }
+
+// Fetch all active enrolled batches for students cleanly from batch_students + primary batch fallback
+$enrolledBatches = [];
+if ($profile["role"] === "student") {
+    $ebStmt = $conn->prepare(
+        "SELECT b.id as batch_id, b.batch_name, b.dance_style, b.level, b.studio, b.days, b.start_time, b.end_time, b.status,
+                inst.full_name as instructor_name
+         FROM batch_students bs
+         JOIN batches b ON bs.batch_id = b.id
+         LEFT JOIN users inst ON b.instructor_id = inst.id
+         WHERE bs.student_id = ? AND bs.status = 'Active'
+         ORDER BY (b.id = COALESCE(?, 0)) DESC, b.id ASC"
+    );
+    if ($ebStmt) {
+        $primaryBatchId = $profile["batch_id"] ? (int)$profile["batch_id"] : 0;
+        $ebStmt->bind_param("ii", $userId, $primaryBatchId);
+        $ebStmt->execute();
+        $ebRes = $ebStmt->get_result();
+        while ($eb = $ebRes->fetch_assoc()) {
+            $eb["batch_id"] = (int)$eb["batch_id"];
+            $enrolledBatches[] = $eb;
+        }
+        $ebStmt->close();
+    }
+
+    // Backfill primary batch fields from active enrollment if users.batch_id was null
+    if (empty($profile["batch_name"]) && !empty($enrolledBatches)) {
+        $first = $enrolledBatches[0];
+        $profile["batch_id"] = $first["batch_id"];
+        $profile["batch_name"] = $first["batch_name"];
+        $profile["dance_style"] = $first["dance_style"];
+        $profile["level"] = $first["level"];
+        $profile["studio"] = $first["studio"];
+        $profile["days"] = $first["days"];
+        $profile["start_time"] = $first["start_time"];
+        $profile["end_time"] = $first["end_time"];
+        $profile["instructor_name"] = $first["instructor_name"];
+    }
+}
+$profile["enrolled_batches"] = $enrolledBatches;
 
 // Mask sensitive financial data
 if ($authUser["role"] !== "admin" && (int)$authUser["id"] !== (int)$profile["id"]) {

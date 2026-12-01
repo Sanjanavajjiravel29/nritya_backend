@@ -445,9 +445,11 @@ function generateUsername($conn, $fullName) {
 }
 
 /**
- * Asynchronously triggers local AI movement analysis microservice
+ * Asynchronously triggers local AI movement analysis microservice (with detached CLI worker fallback)
  */
 function triggerAiMovementAnalysis($submissionId, $referenceId, $studentVideoRelPath, $refVideoRelPath, $category = "Tatta Adavu") {
+    global $conn;
+
     $backendDir = realpath(__DIR__ . '/..');
     $studentAbs = $backendDir . '/' . ltrim($studentVideoRelPath, '/');
     $refAbs = $backendDir . '/' . ltrim($refVideoRelPath, '/');
@@ -468,12 +470,46 @@ function triggerAiMovementAnalysis($submissionId, $referenceId, $studentVideoRel
         'Content-Type: application/json',
         'Content-Length: ' . strlen($payload)
     ]);
-    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, 800);
-    curl_setopt($ch, CURLOPT_TIMEOUT_MS, 1500);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, 1000);
+    curl_setopt($ch, CURLOPT_TIMEOUT_MS, 2500);
 
     $res = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
 
-    return !empty($res);
+    if (!empty($res) && $httpCode >= 200 && $httpCode < 300) {
+        return true;
+    }
+
+    // Fallback when FastAPI server on :8000 is offline: run detached background Python worker directly
+    $venvPython = $backendDir . '/ai_service/.venv/Scripts/python.exe';
+    $runnerScript = $backendDir . '/ai_service/run_queued.py';
+    if (file_exists($venvPython) && file_exists($runnerScript)) {
+        if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
+            $cmd = 'start /B "" "' . str_replace('/', '\\', $venvPython) . '" "' . str_replace('/', '\\', $runnerScript) . '" ' . (int)$submissionId . ' > NUL 2>&1';
+            $handle = @popen($cmd, 'r');
+            if ($handle !== false) {
+                @pclose($handle);
+                return true;
+            }
+        } else {
+            $cmd = escapeshellarg($venvPython) . ' ' . escapeshellarg($runnerScript) . ' ' . (int)$submissionId . ' > /dev/null 2>&1 &';
+            @exec($cmd);
+            return true;
+        }
+    }
+
+    if (isset($conn) && $conn instanceof mysqli && $conn->ping()) {
+        $errMsg = "AI analysis service is offline and local worker runtime could not be launched.";
+        $failStmt = $conn->prepare("UPDATE ai_movement_analyses SET status = 'FAILED', error_message = ? WHERE submission_id = ? AND status = 'QUEUED'");
+        if ($failStmt) {
+            $subIdInt = (int)$submissionId;
+            $failStmt->bind_param("si", $errMsg, $subIdInt);
+            $failStmt->execute();
+            $failStmt->close();
+        }
+    }
+
+    return false;
 }
 ?>
