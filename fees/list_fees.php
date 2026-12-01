@@ -14,6 +14,7 @@ $authUser = authenticate();
 $recordType = isset($_GET["type"]) ? trim($_GET["type"]) : (isset($_GET["record_type"]) ? trim($_GET["record_type"]) : null);
 $userId = isset($_GET["user_id"]) ? (int)$_GET["user_id"] : null;
 $status = isset($_GET["status"]) ? trim($_GET["status"]) : null;
+$period = isset($_GET["period"]) ? trim($_GET["period"]) : null;
 
 // Enforce ownership and role security
 if ($authUser["role"] === "student") {
@@ -31,14 +32,18 @@ if ($authUser["role"] === "student") {
     respond(false, "Access denied. Unauthorized role.", 403);
 }
 
-// When no user/status filters are set (standard Admin view), return the unified academy summary + normalized lists
+// When no user/status filters are set (standard Admin view), return period-scoped academy summary + normalized lists
 if ($authUser["role"] === "admin" && !$userId && !$status) {
-    $summary = getAcademyFinancialSummary($conn);
+    $summary = getAcademyFinancialSummary($conn, $period);
     $studentFeeRecords = ($recordType === "staff_salary") ? [] : $summary["student_fees"];
     $staffSalaryRecords = ($recordType === "student_fee") ? [] : $summary["staff_salaries"];
     $allRecords = array_merge($studentFeeRecords, $staffSalaryRecords);
 
     respond(true, "Fee records retrieved successfully.", 200, [
+        "billing_period" => $summary["billing_period"],
+        "period_label" => $summary["period_label"],
+        "available_periods" => $summary["available_periods"],
+        "payroll_generated" => $summary["payroll_generated"],
         "total_records" => count($allRecords),
         "student_fees" => $studentFeeRecords,
         "staff_salaries" => $staffSalaryRecords,
@@ -76,11 +81,18 @@ if ($userId) {
 
 if ($status) {
     $query .= " AND f.status = ?";
-    $params[] = ucfirst(strtolower($status));
+    $params[] = ucwords(strtolower($status));
     $types .= "s";
 }
 
-$query .= " ORDER BY f.id DESC";
+if ($period && strtolower($period) !== "all") {
+    $resolvedP = resolveBillingPeriodFilter($period);
+    $query .= " AND COALESCE(f.billing_period, '') = ?";
+    $params[] = $resolvedP;
+    $types .= "s";
+}
+
+$query .= " ORDER BY COALESCE(f.billing_period, '') DESC, f.id DESC";
 
 $stmt = $conn->prepare($query);
 if (!empty($params)) {
@@ -92,10 +104,35 @@ $result = $stmt->get_result();
 $studentFeeRecords = [];
 $staffSalaryRecords = [];
 $allRecords = [];
+$currentPeriod = getCurrentBillingPeriod();
+$currentPeriodLabel = formatBillingPeriodLabel($currentPeriod);
 
 while ($row = $result->fetch_assoc()) {
-    $amtInt = parseMoneyAmount($row["amount"]);
-    $isPaid = (strtolower($row["status"]) === "paid");
+    $rawAmt = parseMoneyAmount($row["amount"]);
+    $baseAmt = ($row["base_amount"] !== null && (int)$row["base_amount"] > 0) ? (int)$row["base_amount"] : $rawAmt;
+    $allowanceAmt = (int)($row["allowance_amount"] ?? 0);
+    $deductionAmt = (int)($row["discount_or_deduction"] ?? 0);
+    $netAmt = ($row["record_type"] === "staff_salary")
+        ? max(0, $baseAmt + $allowanceAmt - $deductionAmt)
+        : max(0, $baseAmt - $deductionAmt);
+    if ($netAmt <= 0) {
+        $netAmt = $rawAmt;
+    }
+
+    $statusNorm = ucwords(strtolower(trim($row["status"] ?? "Pending")));
+    $isPaid = (strtolower($statusNorm) === "paid");
+    $paidAmt = (int)($row["paid_amount"] ?? 0);
+    if ($isPaid && $paidAmt <= 0) {
+        $paidAmt = $netAmt;
+    } elseif (!$isPaid && strtolower($statusNorm) !== "partially paid") {
+        $paidAmt = 0;
+    }
+    $paidAmt = min($netAmt, max(0, $paidAmt));
+    $outstandingAmt = max(0, $netAmt - $paidAmt);
+
+    $rowPeriod = $row["billing_period"] ?: inferBillingPeriodFromInput($row["due_date"], $row["title"]);
+    $rowPeriodLabel = $row["period_label"] ?: formatBillingPeriodLabel($rowPeriod);
+
     $item = [
         "id" => (int)$row["id"],
         "record_type" => $row["record_type"],
@@ -105,11 +142,25 @@ while ($row = $result->fetch_assoc()) {
         "staff_role" => $row["staff_role"],
         "batch_id" => $row["batch_id"] ? (int)$row["batch_id"] : null,
         "batch_name" => $row["batch_name"],
+        "billing_period" => $rowPeriod,
+        "period_label" => $rowPeriodLabel,
         "title" => $row["title"],
-        "amount" => ($amtInt > 0) ? formatRupeeAmount($amtInt) : normalizeCurrencyString($row["amount"]),
-        "amount_numeric" => $amtInt,
+        "amount" => ($netAmt > 0) ? formatRupeeAmount($netAmt) : normalizeCurrencyString($row["amount"]),
+        "amount_numeric" => $netAmt,
+        "base_amount" => $baseAmt,
+        "allowance_amount" => $allowanceAmt,
+        "deduction_amount" => $deductionAmt,
+        "discount_amount" => $deductionAmt,
+        "net_salary" => $netAmt,
+        "basic_salary_display" => formatRupeeAmount($baseAmt),
+        "allowance_display" => formatRupeeAmount($allowanceAmt),
+        "deduction_display" => formatRupeeAmount($deductionAmt),
+        "net_salary_display" => formatRupeeAmount($netAmt),
+        "paid_amount" => $paidAmt,
+        "outstanding_amount" => $outstandingAmt,
         "due_date" => $row["due_date"] ?? "Due upon receipt",
-        "status" => ucfirst(strtolower($row["status"])),
+        "payment_date" => $row["payment_date"],
+        "status" => $statusNorm,
         "is_paid" => $isPaid,
         "created_at" => $row["created_at"]
     ];
@@ -124,6 +175,8 @@ while ($row = $result->fetch_assoc()) {
 $stmt->close();
 
 respond(true, "Fee records retrieved successfully.", 200, [
+    "billing_period" => $currentPeriod,
+    "period_label" => $currentPeriodLabel,
     "total_records" => count($allRecords),
     "student_fees" => $studentFeeRecords,
     "staff_salaries" => $staffSalaryRecords,

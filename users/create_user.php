@@ -116,11 +116,20 @@ if ($stmt->execute()) {
         }
     }
 
-    // If staff/instructor salary record should be initiated
+    // If staff/instructor salary record should be initiated for current payroll period
     if ($role === "instructor" && !empty($monthlySalary)) {
-        $feeStmt = $conn->prepare("INSERT INTO fees_records (record_type, user_id, batch_id, title, amount, status) VALUES ('staff_salary', ?, ?, 'Monthly Instructor Salary', ?, 'Calculated')");
+        $salPeriod = getCurrentBillingPeriod();
+        $salLabel = formatBillingPeriodLabel($salPeriod);
+        $salTitle = $salLabel . " Salary Stub";
+        $salDue = getPeriodDueDate($salPeriod, true);
+        $salInt = parseMoneyAmount($monthlySalary);
+        $salStr = formatRupeeAmount($salInt);
+        $feeStmt = $conn->prepare(
+            "INSERT INTO fees_records (record_type, user_id, batch_id, billing_period, period_label, title, amount, base_amount, due_date, status)
+             VALUES ('staff_salary', ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')"
+        );
         if ($feeStmt) {
-            $feeStmt->bind_param("iis", $newUserId, $batchId, $monthlySalary);
+            $feeStmt->bind_param("iissssis", $newUserId, $batchId, $salPeriod, $salLabel, $salTitle, $salStr, $salInt, $salDue);
             $feeStmt->execute();
             $feeStmt->close();
         }

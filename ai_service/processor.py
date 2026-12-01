@@ -117,7 +117,12 @@ def process_submission_job(
         eval_result = _dtw_scorer.evaluate_movement(student_data, reference_data)
 
         logger.info("[#%s] Generating pose comparison snapshot...", submission_id)
-        snapshot_url = _visualizer.generate_comparison_snapshot(submission_id, student_data, reference_data)
+        snapshot_url = _visualizer.generate_comparison_snapshot(
+            submission_id,
+            student_data,
+            reference_data,
+            eval_result=eval_result,
+        )
 
         duration = time.time() - start_time
         database.save_completed_analysis(submission_id, eval_result, snapshot_url, duration)

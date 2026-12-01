@@ -23,21 +23,37 @@ $userId = !empty($data["user_id"]) ? (int)$data["user_id"] : (!empty($data["stud
 $userIdentifier = trim($data["user_identifier"] ?? (!empty($data["student_identifier"]) ? $data["student_identifier"] : ""));
 $userName = trim($data["user_name"] ?? (!empty($data["student_name"]) ? $data["student_name"] : ""));
 $batchId = !empty($data["batch_id"]) ? (int)$data["batch_id"] : null;
-$title = trim($data["title"] ?? ($recordType === "staff_salary" ? "Monthly Instructor Payout" : "Academy Tuition Fee"));
+$billingPeriod = !empty($data["billing_period"]) && preg_match('/^\d{4}-\d{2}$/', trim($data["billing_period"]))
+    ? trim($data["billing_period"])
+    : inferBillingPeriodFromInput($data["due_date"] ?? null, $data["title"] ?? null);
+$periodLabel = !empty($data["period_label"]) ? trim($data["period_label"]) : formatBillingPeriodLabel($billingPeriod);
+$defaultTitle = ($recordType === "staff_salary") ? ($periodLabel . " Salary Stub") : ($periodLabel . " Tuition Fee");
+$title = trim($data["title"] ?? $defaultTitle);
 $amount = trim($data["amount"] ?? "₹2,400");
-$dueDate = trim($data["due_date"] ?? date("d M Y", strtotime("+15 days")));
-$status = ucfirst(strtolower(trim($data["status"] ?? ($recordType === "staff_salary" ? "Calculated" : "Pending"))));
+$dueDate = trim($data["due_date"] ?? getPeriodDueDate($billingPeriod, $recordType === "staff_salary"));
+$status = ucwords(strtolower(trim($data["status"] ?? "Pending")));
 
-$validStatuses = ["Paid", "Pending", "Overdue", "Calculated"];
+$validStatuses = ["Paid", "Pending", "Overdue", "Calculated", "Partially Paid"];
 if (!in_array($status, $validStatuses, true)) {
-    respond(false, "Invalid status. Allowed values: Paid, Pending, Overdue, Calculated.", 400);
+    respond(false, "Invalid status. Allowed values: Paid, Pending, Overdue, Calculated, Partially Paid.", 400);
 }
 
-$cleanAmount = parseMoneyAmount($amount);
-if (empty($amount) || $cleanAmount <= 0) {
+$baseAmount = parseMoneyAmount($amount);
+if (empty($amount) || $baseAmount <= 0) {
     respond(false, "A valid positive fee amount is required.", 400);
 }
-$amount = formatRupeeAmount($cleanAmount);
+$allowanceAmount = max(0, (int)($data["allowance_amount"] ?? 0));
+$deductionAmount = max(0, (int)($data["discount_or_deduction"] ?? ($data["deduction_amount"] ?? ($data["discount_amount"] ?? 0))));
+$netAmount = ($recordType === "staff_salary")
+    ? max(0, $baseAmount + $allowanceAmount - $deductionAmount)
+    : max(0, $baseAmount - $deductionAmount);
+$amount = formatRupeeAmount($netAmount);
+$paidAmount = ($status === "Paid")
+    ? $netAmount
+    : (($status === "Partially Paid") ? min($netAmount, max(0, (int)($data["paid_amount"] ?? 0))) : 0);
+$paymentDate = ($status === "Paid" || $status === "Partially Paid")
+    ? (!empty($data["payment_date"]) ? trim($data["payment_date"]) : date("d M Y"))
+    : null;
 
 // If userId is missing, try looking up via identifier or name
 if (!$userId && $userIdentifier !== "") {
@@ -83,15 +99,32 @@ if (!$batchId && !empty($uRow["batch_id"])) {
 }
 
 $stmt = $conn->prepare(
-    "INSERT INTO fees_records (record_type, user_id, batch_id, title, amount, due_date, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO fees_records
+        (record_type, user_id, batch_id, billing_period, period_label, title, amount, base_amount, allowance_amount, discount_or_deduction, paid_amount, due_date, payment_date, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 );
 
 if (!$stmt) {
     respond(false, "Database error: " . $conn->error, 500);
 }
 
-$stmt->bind_param("siissss", $recordType, $userId, $batchId, $title, $amount, $dueDate, $status);
+$stmt->bind_param(
+    "siissssiiiisss",
+    $recordType,
+    $userId,
+    $batchId,
+    $billingPeriod,
+    $periodLabel,
+    $title,
+    $amount,
+    $baseAmount,
+    $allowanceAmount,
+    $deductionAmount,
+    $paidAmount,
+    $dueDate,
+    $paymentDate,
+    $status
+);
 
 if ($stmt->execute()) {
     $feeId = $conn->insert_id;
@@ -104,10 +137,19 @@ if ($stmt->execute()) {
             "user_id" => $userId,
             "user_name" => $uRow["full_name"],
             "batch_id" => $batchId,
+            "billing_period" => $billingPeriod,
+            "period_label" => $periodLabel,
             "title" => $title,
             "amount" => $amount,
+            "amount_numeric" => $netAmount,
+            "base_amount" => $baseAmount,
+            "allowance_amount" => $allowanceAmount,
+            "deduction_amount" => $deductionAmount,
+            "paid_amount" => $paidAmount,
             "due_date" => $dueDate,
-            "status" => $status
+            "payment_date" => $paymentDate,
+            "status" => $status,
+            "is_paid" => ($status === "Paid")
         ]
     ]);
 }

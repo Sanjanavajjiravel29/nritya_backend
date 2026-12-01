@@ -12,7 +12,8 @@ if ($_SERVER["REQUEST_METHOD"] !== "GET") {
 // Strictly restricted to authenticated Admin accounts only
 $adminUser = requireRole('admin');
 
-$summary = getAcademyFinancialSummary($conn);
+$periodFilter = isset($_GET["period"]) ? trim($_GET["period"]) : null;
+$summary = getAcademyFinancialSummary($conn, $periodFilter);
 $counts = $summary["counts"];
 $feeSummary = $summary["fee_summary"];
 $salarySummary = $summary["salary_summary"];
@@ -35,6 +36,9 @@ if ($ann) {
 
 respond(true, "Admin dashboard statistics retrieved successfully.", 200, [
     "overview_badge" => "",
+    "billing_period" => $summary["billing_period"],
+    "period_label" => $summary["period_label"],
+    "payroll_generated" => $summary["payroll_generated"],
     "enrolled_students_count" => (string)$counts["enrolled_students_count"],
     "batch_enrollments_count" => (string)$counts["batch_enrollments_count"],
     "active_instructors_count" => (string)$counts["active_instructors_count"],
@@ -43,14 +47,20 @@ respond(true, "Admin dashboard statistics retrieved successfully.", 200, [
     "calculated_salary_total" => $salarySummary["total_payable_display"],
     "salary_paid_total" => $salarySummary["total_paid_display"],
     "salary_outstanding_total" => $salarySummary["outstanding_salary_display"],
+    "fee_summary" => $feeSummary,
+    "salary_summary" => $salarySummary,
     "fee_collection" => [
-        "title" => "Fee collection summary",
+        "title" => "Fee collection summary · " . $summary["period_label"],
+        "billing_period" => $summary["billing_period"],
+        "period_label" => $summary["period_label"],
         "fee_percentage_text" => "{$feeSummary['collection_pct']}% collected",
         "total_collected_amount" => $feeSummary["total_collected_display"],
-        "total_billed_text" => "of {$feeSummary['total_billed_display']} billed · {$feeSummary['total_invoices']} invoices",
+        "total_billed_text" => "of {$feeSummary['total_billed_display']} expected · {$feeSummary['total_invoices']} invoices",
         "collection_progress" => $feeSummary["collection_progress"],
-        "pending_amount_text" => "Pending {$feeSummary['pending_amount_display']}",
-        "overdue_amount_text" => "Overdue {$feeSummary['overdue_amount_display']}"
+        "pending_amount_text" => "Outstanding {$feeSummary['outstanding_amount_display']}",
+        "overdue_amount_text" => "Overdue {$feeSummary['overdue_amount_display']}",
+        "paid_students_count" => $feeSummary["paid_students_count"],
+        "unpaid_students_count" => $feeSummary["unpaid_students_count"]
     ],
     "quick_controls" => [
         ["title" => "Reference Video Library", "subtitle" => "Foundation Adavu demonstration videos & AI references", "action" => "reference_library"],
