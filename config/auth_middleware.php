@@ -109,6 +109,15 @@ function authenticate() {
         $delStmt->bind_param("i", $user["token_id"]);
         $delStmt->execute();
         $delStmt->close();
+        if (function_exists('ensureNotificationTables')) {
+            ensureNotificationTables($conn);
+            $devStmt = $conn->prepare("UPDATE user_notification_devices SET is_active = 0 WHERE auth_token_hash = ?");
+            if ($devStmt) {
+                $devStmt->bind_param("s", $tokenHash);
+                $devStmt->execute();
+                $devStmt->close();
+            }
+        }
 
         respond(false, "Authentication token has expired. Please log in again.", 401);
     }
@@ -150,6 +159,15 @@ function revokeToken($conn, $rawToken) {
     $stmt->execute();
     $affected = $stmt->affected_rows;
     $stmt->close();
+    if (function_exists('ensureNotificationTables')) {
+        ensureNotificationTables($conn);
+        $devStmt = $conn->prepare("UPDATE user_notification_devices SET is_active = 0 WHERE auth_token_hash = ?");
+        if ($devStmt) {
+            $devStmt->bind_param("s", $tokenHash);
+            $devStmt->execute();
+            $devStmt->close();
+        }
+    }
     return $affected > 0;
 }
 
@@ -161,6 +179,15 @@ function revokeAllUserTokens($conn, $userId) {
     $stmt->bind_param("i", $userId);
     $stmt->execute();
     $stmt->close();
+    if (function_exists('ensureNotificationTables')) {
+        ensureNotificationTables($conn);
+        $devStmt = $conn->prepare("UPDATE user_notification_devices SET is_active = 0 WHERE user_id = ?");
+        if ($devStmt) {
+            $devStmt->bind_param("i", $userId);
+            $devStmt->execute();
+            $devStmt->close();
+        }
+    }
     return true;
 }
 

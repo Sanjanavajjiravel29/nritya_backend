@@ -13,6 +13,8 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "OPTIONS") {
 
 header("Content-Type: application/json; charset=UTF-8");
 
+require_once __DIR__ . '/notification_helper.php';
+
 /**
  * Parse an integer currency value from strings like "₹2,400", "?45,000 / mo", or "3000".
  */
@@ -211,11 +213,39 @@ function generateMonthlyFinancialCycle($conn, $targetPeriod = null, $includeSala
         $amtStr = formatRupeeAmount($tuitionInt);
         $insFeeStmt->bind_param("iissssis", $sid, $bid, $period, $periodLabel, $feeTitle, $amtStr, $tuitionInt, $studentDueDate);
         if ($insFeeStmt->execute()) {
+            $newFeeId = $conn->insert_id;
             $createdFees++;
+            createUserNotification(
+                $conn,
+                $sid,
+                'student',
+                'fee_due',
+                'FEES',
+                "New Tuition Invoice: {$feeTitle}",
+                "{$amtStr} · Due {$studentDueDate}",
+                'fee',
+                $newFeeId,
+                $bid,
+                "fee_{$newFeeId}_Pending_u{$sid}"
+            );
         }
     }
     $chkFeeStmt->close();
     $insFeeStmt->close();
+
+    if ($createdFees > 0) {
+        notifyAdmins(
+            $conn,
+            'fee_cycle_generated',
+            'FEES',
+            "{$periodLabel} Fee Cycle Generated",
+            "Generated {$createdFees} student fee invoice(s) for {$periodLabel}.",
+            'fee',
+            null,
+            null,
+            "fee_cycle_{$period}_{$createdFees}"
+        );
+    }
 
     // 2. Active Instructor Salary Stubs for $period (Pending until payroll paid)
     if ($includeSalary) {

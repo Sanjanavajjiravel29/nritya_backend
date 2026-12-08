@@ -25,7 +25,7 @@ if (!$submissionId) {
 }
 
 // Check that submission exists and retrieve batch_id
-$checkSubStmt = $conn->prepare("SELECT id, batch_id FROM homework_submissions WHERE id = ? LIMIT 1");
+$checkSubStmt = $conn->prepare("SELECT id, batch_id, student_id, topic FROM homework_submissions WHERE id = ? LIMIT 1");
 $checkSubStmt->bind_param("i", $submissionId);
 $checkSubStmt->execute();
 $subRow = $checkSubStmt->get_result()->fetch_assoc();
@@ -89,12 +89,35 @@ if ($stmt->execute()) {
     $reviewId = $conn->insert_id ?: $submissionId;
     $stmt->close();
 
-    // If published, update submission status to 'Reviewed'
+    // If published, update submission status to 'Reviewed' & notify student ONLY after instructor approval
     if ($status === "Published") {
         $upStmt = $conn->prepare("UPDATE homework_submissions SET status = 'Reviewed' WHERE id = ?");
         $upStmt->bind_param("i", $submissionId);
         $upStmt->execute();
         $upStmt->close();
+
+        $stuId = (int)$subRow["student_id"];
+        $subBatchId = !empty($subRow["batch_id"]) ? (int)$subRow["batch_id"] : null;
+        $subTopic = trim((string)($subRow["topic"] ?? "Practice Assignment"));
+        $fbTitle = $isAiValidated
+            ? "Instructor Feedback & AI Evaluation Approved: {$subTopic}"
+            : "Instructor Feedback Published: {$subTopic}";
+        $fbBody = trim($feedback) !== ""
+            ? trim($feedback)
+            : "Your instructor has reviewed your practice recording and published feedback.";
+        createUserNotification(
+            $conn,
+            $stuId,
+            'student',
+            $isAiValidated ? 'ai_feedback_approved' : 'instructor_feedback',
+            'PRACTICE',
+            $fbTitle,
+            $fbBody,
+            'submission',
+            $submissionId,
+            $subBatchId,
+            "rev_pub_{$submissionId}_" . substr(md5($fbTitle . '|' . $fbBody . '|' . $nextStep), 0, 8)
+        );
     }
 
     respond(true, "Instructor review " . strtolower($status) . " successfully.", 200, [

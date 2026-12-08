@@ -53,8 +53,15 @@ if ($homeworkId) {
         respond(false, "Assigned homework not found.", 404);
     }
     $batchId = (int)$hwMeta["batch_id"];
-} elseif (!$batchId && !empty($student["batch_id"])) {
-    $batchId = (int)$student["batch_id"];
+} elseif (!$batchId) {
+    if (!empty($student["batch_id"])) {
+        $batchId = (int)$student["batch_id"];
+    } else {
+        $studentBatches = getStudentBatchIds($conn, $studentId);
+        if (!empty($studentBatches)) {
+            $batchId = (int)$studentBatches[0];
+        }
+    }
 }
 
 // Verify batch enrollment if student
@@ -128,6 +135,24 @@ $stmt->bind_param("iiisssss", $homeworkId, $batchId, $studentId, $topic, $videoU
 if ($stmt->execute()) {
     $submissionId = $conn->insert_id;
     $stmt->close();
+
+    $subNotifType = $uploadedFileKey ? 'video_uploaded' : 'homework_submitted';
+    $subNotifTitle = $uploadedFileKey
+        ? "Practice Video Uploaded: {$topic}"
+        : "New Homework Submission: {$topic}";
+    $subNotifBody = ($student["full_name"] ?? "Student") . " submitted {$topic} ({$fileDetails}).";
+    notifyBatchInstructor(
+        $conn,
+        $batchId,
+        $subNotifType,
+        'PRACTICE',
+        $subNotifTitle,
+        $subNotifBody,
+        'submission',
+        $submissionId,
+        $batchId,
+        "sub_uploaded_{$submissionId}"
+    );
 
     // Trigger AI movement analysis if assignment is AI-evaluable
     $aiQueued = false;

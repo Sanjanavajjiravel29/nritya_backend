@@ -70,6 +70,43 @@ if ($stmt->execute()) {
     $uStmt->execute();
     $uStmt->close();
 
+    $assignSig = time();
+    notifyAdmins(
+        $conn,
+        'batch_assignment',
+        'CLASSES',
+        "Batch Assignment Updated",
+        "{$student['full_name']} enrolled in {$batch['batch_name']}.",
+        'batch',
+        $batchId,
+        $batchId,
+        "batch_assign_adm_{$batchId}_{$studentId}_{$assignSig}"
+    );
+    notifyBatchInstructor(
+        $conn,
+        $batchId,
+        'student_assigned',
+        'CLASSES',
+        "New Student Assigned to {$batch['batch_name']}",
+        "{$student['full_name']} was added to your batch roster.",
+        'batch',
+        $batchId,
+        "batch_assign_inst_{$batchId}_{$studentId}_{$assignSig}"
+    );
+    createUserNotification(
+        $conn,
+        $studentId,
+        'student',
+        'batch_assigned',
+        'CLASSES',
+        "Enrolled in {$batch['batch_name']}",
+        "You have been assigned to {$batch['batch_name']}. Check your class schedule for timings.",
+        'batch',
+        $batchId,
+        $batchId,
+        "batch_assign_stu_{$batchId}_{$studentId}_{$assignSig}"
+    );
+
     respond(true, "Student successfully assigned to {$batch['batch_name']}.", 200, [
         "batch_id" => $batchId,
         "batch_name" => $batch["batch_name"],

@@ -90,6 +90,20 @@ if ($stmt->execute()) {
     $hwId = $conn->insert_id;
     $stmt->close();
 
+    $duePart = $dueDate ? " · Due {$dueDate}" : "";
+    notifyBatchStudents(
+        $conn,
+        $batchId,
+        'homework_assigned',
+        'PRACTICE',
+        "New Practice Assignment: {$title}",
+        ($batchInfo["batch_name"] ?? "Your batch") . $duePart . ($topic ? " · Topic: {$topic}" : ""),
+        'homework',
+        $hwId,
+        $batchId,
+        "hw_created_{$hwId}"
+    );
+
     respond(true, "Homework assignment created successfully.", 201, [
         "homework" => [
             "id" => $hwId,

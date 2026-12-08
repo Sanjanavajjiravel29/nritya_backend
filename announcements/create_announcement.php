@@ -68,6 +68,19 @@ if ($stmt->execute()) {
     $annId = $conn->insert_id;
     $stmt->close();
 
+    if ($status === "Published") {
+        notifyAnnouncementAudience($conn, [
+            "id" => $annId,
+            "title" => $title,
+            "body" => $body,
+            "category" => $category,
+            "event_date" => $eventDate,
+            "venue" => $venue,
+            "target_batches" => $targetBatches,
+            "status" => $status
+        ]);
+    }
+
     respond(true, "Program saved successfully.", 201, [
         "announcement" => [
             "id" => $annId,

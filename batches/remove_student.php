@@ -38,6 +38,18 @@ if ($stmt->execute()) {
     $uStmt->execute();
     $uStmt->close();
 
+    notifyAdmins(
+        $conn,
+        'batch_assignment',
+        'CLASSES',
+        "Batch Roster Updated",
+        "Student #{$studentId} removed from batch #{$batchId}.",
+        'batch',
+        $batchId,
+        $batchId,
+        "batch_remove_{$batchId}_{$studentId}_" . time()
+    );
+
     respond(true, "Student removed from batch successfully.", 200, [
         "batch_id" => $batchId,
         "student_id" => $studentId

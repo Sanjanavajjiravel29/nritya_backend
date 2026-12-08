@@ -76,6 +76,19 @@ if (!$stmt->execute()) {
 }
 $stmt->close();
 
+if ($status === "Published") {
+    notifyAnnouncementAudience($conn, [
+        "id" => $annId,
+        "title" => $title,
+        "body" => $body,
+        "category" => $category,
+        "event_date" => $eventDate,
+        "venue" => $venue,
+        "target_batches" => $targetBatches,
+        "status" => $status
+    ]);
+}
+
 respond(true, "Program updated to status: {$status}.", 200, [
     "announcement" => [
         "id" => $annId,

@@ -130,6 +130,61 @@ if ($stmt->execute()) {
     $feeId = $conn->insert_id;
     $stmt->close();
 
+    if ($recordType === "student_fee") {
+        if ($status === "Paid" || $status === "Partially Paid") {
+            createUserNotification(
+                $conn,
+                $userId,
+                'student',
+                'payment_confirmation',
+                'FEES',
+                "Payment Recorded: {$title}",
+                "Payment of {$amount} ({$status}) has been recorded for your account.",
+                'fee',
+                $feeId,
+                $batchId,
+                "fee_{$feeId}_{$status}_u{$userId}"
+            );
+            notifyAdmins(
+                $conn,
+                'fee_payment_confirmed',
+                'FEES',
+                "Fee Payment Recorded: {$uRow['full_name']}",
+                "{$title} · {$amount} ({$status}).",
+                'fee',
+                $feeId,
+                $batchId,
+                "adm_fee_{$feeId}_{$status}"
+            );
+        } else {
+            $isOverdue = ($status === "Overdue");
+            createUserNotification(
+                $conn,
+                $userId,
+                'student',
+                $isOverdue ? 'fee_overdue' : 'fee_due',
+                'FEES',
+                $isOverdue ? "Overdue Fee Alert: {$title}" : "New Fee Invoice: {$title}",
+                "{$amount} · Due {$dueDate}",
+                'fee',
+                $feeId,
+                $batchId,
+                "fee_{$feeId}_{$status}_u{$userId}"
+            );
+            notifyAdmins(
+                $conn,
+                $isOverdue ? 'fee_overdue_alert' : 'fee_alert',
+                'FEES',
+                $isOverdue ? "Overdue Fee: {$uRow['full_name']}" : "Pending Fee Invoice: {$uRow['full_name']}",
+                "{$title} ({$amount}) · Due {$dueDate}",
+                'fee',
+                $feeId,
+                $batchId,
+                "adm_fee_{$feeId}_{$status}"
+            );
+        }
+    }
+
     respond(true, "Fee record created successfully.", 201, [
         "fee_record" => [
             "id" => $feeId,

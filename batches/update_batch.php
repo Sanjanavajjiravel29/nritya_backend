@@ -75,6 +75,26 @@ if (!$stmt->execute()) {
 }
 $stmt->close();
 
+$scheduleChanged = (
+    trim((string)$existing["days"]) !== $days ||
+    trim((string)$existing["start_time"]) !== $startTime ||
+    trim((string)$existing["end_time"]) !== $endTime ||
+    trim((string)$existing["studio"]) !== $studio
+);
+$instructorChanged = ((int)($existing["instructor_id"] ?? 0) !== (int)($instructorId ?? 0));
+$updSig = time();
+
+if ($scheduleChanged) {
+    $schedBody = "{$batchName} schedule updated: {$days} · {$startTime} – {$endTime} ({$studio}).";
+    notifyBatchInstructor($conn, $batchId, 'schedule_change', 'CLASSES', "Class Schedule Updated: {$batchName}", $schedBody, 'batch', $batchId, "sched_inst_{$batchId}_{$updSig}");
+    notifyBatchStudents($conn, $batchId, 'schedule_change', 'CLASSES', "Class Schedule Changed: {$batchName}", $schedBody, 'batch', $batchId, "sched_stu_{$batchId}_{$updSig}");
+    notifyAdmins($conn, 'schedule_change', 'CLASSES', "Batch Schedule Updated", $schedBody, 'batch', $batchId, $batchId, "sched_adm_{$batchId}_{$updSig}");
+}
+if ($instructorChanged && $instructorId) {
+    notifyBatchInstructor($conn, $batchId, 'batch_assigned', 'CLASSES', "Assigned to Teach {$batchName}", "You are now the assigned instructor for {$batchName}.", 'batch', $batchId, "inst_batch_{$batchId}_{$updSig}");
+    notifyAdmins($conn, 'batch_assignment', 'CLASSES', "Batch Instructor Updated", "{$batchName} instructor assignment was updated.", 'batch', $batchId, $batchId, "inst_batch_adm_{$batchId}_{$updSig}");
+}
+
 respond(true, "Batch updated successfully.", 200, [
     "batch" => [
         "id" => $batchId,

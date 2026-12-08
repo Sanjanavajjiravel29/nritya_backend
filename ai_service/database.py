@@ -76,6 +76,50 @@ def create_or_get_job(submission_id: int, reference_id: int) -> int:
     conn.close()
     return job_id
 
+def _notify_instructor_ai_status(cursor, submission_id: int, status: str, overall_score: Optional[float] = None):
+    """
+    Inserts an instructor-only notification when AI evaluation finishes.
+    Strictly preserves the AI workflow: students are NOT notified before instructor approval.
+    """
+    cursor.execute("""
+        SELECT s.batch_id, s.topic, u.full_name AS student_name, b.batch_name, b.instructor_id, inst.role AS inst_role
+        FROM homework_submissions s
+        JOIN users u ON s.student_id = u.id
+        LEFT JOIN batches b ON s.batch_id = b.id
+        LEFT JOIN users inst ON b.instructor_id = inst.id
+        WHERE s.id = %s
+        LIMIT 1;
+    """, (submission_id,))
+    ctx = cursor.fetchone()
+    if not ctx:
+        return
+
+    batch_id, topic, student_name, batch_name, instructor_id, inst_role = ctx
+    if not instructor_id:
+        return
+
+    role_norm = (inst_role or "instructor").strip().lower()
+    if role_norm not in ("admin", "instructor"):
+        role_norm = "instructor"
+
+    if status == "COMPLETED":
+        score_str = f"{float(overall_score):.1f}%" if overall_score is not None else "ready"
+        title = f"AI Evaluation Ready for Review: {topic}"
+        body = f"AI biomechanical evaluation for {student_name} ({batch_name or 'Batch'}) scored {score_str} and is ready for your approval."
+        notif_type = "ai_completed"
+    else:
+        title = f"AI Evaluation Needs Manual Review: {topic}"
+        body = f"AI movement processing for {student_name} could not complete automatically."
+        notif_type = "ai_failed"
+
+    event_key = f"ai_done_{submission_id}_{status}_u{instructor_id}"
+    cursor.execute("""
+        INSERT IGNORE INTO notifications
+            (recipient_user_id, recipient_role, batch_id, type, category, title, body, reference_type, reference_id, event_key)
+        VALUES (%s, %s, %s, %s, 'PRACTICE', %s, %s, 'submission', %s, %s);
+    """, (instructor_id, role_norm, batch_id, notif_type, title, body, submission_id, event_key))
+
+
 def update_status(submission_id: int, status: str, error_message: Optional[str] = None):
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -84,6 +128,11 @@ def update_status(submission_id: int, status: str, error_message: Optional[str] 
         SET status = %s, error_message = %s
         WHERE submission_id = %s;
     """, (status, error_message, submission_id))
+    if status == "FAILED":
+        try:
+            _notify_instructor_ai_status(cursor, submission_id, "FAILED", None)
+        except Exception:
+            pass
     conn.commit()
     cursor.close()
     conn.close()
@@ -133,6 +182,10 @@ def save_completed_analysis(
         datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         submission_id
     ))
+    try:
+        _notify_instructor_ai_status(cursor, submission_id, "COMPLETED", eval_result.get("overall_score"))
+    except Exception:
+        pass
     conn.commit()
     cursor.close()
     conn.close()

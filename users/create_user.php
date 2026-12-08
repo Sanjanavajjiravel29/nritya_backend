@@ -135,6 +135,46 @@ if ($stmt->execute()) {
         }
     }
 
+    // Notify admins of new account creation & batch members if assigned
+    $roleLabel = ucfirst($role);
+    notifyAdmins(
+        $conn,
+        'new_account',
+        'SYSTEM',
+        "New {$roleLabel} Account Created",
+        "{$fullName} ({$username}) was added as {$roleLabel}.",
+        'user',
+        $newUserId,
+        $batchId,
+        "new_user_{$newUserId}"
+    );
+    if ($role === "student" && $batchId !== null) {
+        notifyBatchInstructor(
+            $conn,
+            $batchId,
+            'student_assigned',
+            'CLASSES',
+            "New Student Assigned",
+            "{$fullName} has joined your assigned batch.",
+            'batch',
+            $batchId,
+            "stu_assign_{$newUserId}_b{$batchId}"
+        );
+        createUserNotification(
+            $conn,
+            $newUserId,
+            'student',
+            'batch_assigned',
+            'CLASSES',
+            "Welcome to NrityaHub",
+            "Your account is active and enrolled in your academy batch.",
+            'batch',
+            $batchId,
+            $batchId,
+            "welcome_u{$newUserId}"
+        );
+    }
+
     respond(true, "User account created successfully.", 201, [
         "user" => [
             "id" => $newUserId,

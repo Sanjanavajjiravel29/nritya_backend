@@ -27,7 +27,7 @@ if (!in_array($status, $validStatuses, true)) {
 }
 
 // Fetch existing record to compute accurate net / paid amounts
-$chkStmt = $conn->prepare("SELECT id, record_type, amount, base_amount, allowance_amount, discount_or_deduction FROM fees_records WHERE id = ? LIMIT 1");
+$chkStmt = $conn->prepare("SELECT f.id, f.record_type, f.user_id, f.batch_id, f.title, f.due_date, f.amount, f.base_amount, f.allowance_amount, f.discount_or_deduction, u.full_name as user_name FROM fees_records f LEFT JOIN users u ON f.user_id = u.id WHERE f.id = ? LIMIT 1");
 $chkStmt->bind_param("i", $feeId);
 $chkStmt->execute();
 $found = $chkStmt->get_result()->fetch_assoc();
@@ -69,6 +69,67 @@ $stmt->bind_param("ssiiiisi", $status, $amtDisplay, $baseAmt, $allowanceAmt, $de
 
 if ($stmt->execute()) {
     $stmt->close();
+
+    if ($found["record_type"] === "student_fee" && !empty($found["user_id"])) {
+        $stuId = (int)$found["user_id"];
+        $fTitle = $found["title"] ?: "Tuition Fee";
+        $fBatchId = !empty($found["batch_id"]) ? (int)$found["batch_id"] : null;
+        $stuName = $found["user_name"] ?: ("Student #{$stuId}");
+        $statusKey = str_replace(' ', '_', $status);
+
+        if ($status === "Paid" || $status === "Partially Paid") {
+            createUserNotification(
+                $conn,
+                $stuId,
+                'student',
+                'payment_confirmation',
+                'FEES',
+                "Payment Confirmed: {$fTitle}",
+                "Your fee payment ({$amtDisplay} · {$status}) was confirmed.",
+                'fee',
+                $feeId,
+                $fBatchId,
+                "fee_{$feeId}_{$statusKey}_u{$stuId}"
+            );
+            notifyAdmins(
+                $conn,
+                'fee_payment_confirmed',
+                'FEES',
+                "Payment Confirmed: {$stuName}",
+                "{$fTitle} marked {$status} ({$amtDisplay}).",
+                'fee',
+                $feeId,
+                $fBatchId,
+                "adm_fee_{$feeId}_{$statusKey}"
+            );
+        } elseif ($status === "Overdue") {
+            createUserNotification(
+                $conn,
+                $stuId,
+                'student',
+                'fee_overdue',
+                'FEES',
+                "Overdue Fee Alert: {$fTitle}",
+                "{$amtDisplay} is overdue. Please clear your fee balance at the earliest.",
+                'fee',
+                $feeId,
+                $fBatchId,
+                "fee_{$feeId}_Overdue_u{$stuId}"
+            );
+            notifyAdmins(
+                $conn,
+                'fee_overdue_alert',
+                'FEES',
+                "Overdue Fee Alert: {$stuName}",
+                "{$fTitle} ({$amtDisplay}) is marked Overdue.",
+                'fee',
+                $feeId,
+                $fBatchId,
+                "adm_fee_{$feeId}_Overdue"
+            );
+        }
+    }
+
     respond(true, "Fee status updated to {$status}.", 200, [
         "fee_id" => $feeId,
         "status" => $status,

@@ -65,6 +65,10 @@ if (!$stmt) {
     respond(false, "Database preparation error: " . $conn->error, 500);
 }
 
+$presentNum = 0;
+$absentNum = 0;
+$excusedNum = 0;
+
 foreach ($studentsList as $entry) {
     $sId = (int)($entry["student_id"] ?? ($entry["id"] ?? 0));
     $status = ucfirst(strtolower(trim($entry["status"] ?? "Present")));
@@ -77,12 +81,45 @@ foreach ($studentsList as $entry) {
         $status = "Present";
     }
 
+    if ($status === "Present") $presentNum++;
+    elseif ($status === "Absent") $absentNum++;
+    elseif ($status === "Excused") $excusedNum++;
+
     $stmt->bind_param("iissis", $batchId, $sId, $attendanceDate, $status, $markedBy, $notes);
     if ($stmt->execute()) {
         $successCount++;
     }
 }
 $stmt->close();
+
+if ($successCount > 0) {
+    $bNameStmt = $conn->prepare("SELECT batch_name FROM batches WHERE id = ? LIMIT 1");
+    $batchLabel = "Batch #{$batchId}";
+    if ($bNameStmt) {
+        $bNameStmt->bind_param("i", $batchId);
+        $bNameStmt->execute();
+        $bRow = $bNameStmt->get_result()->fetch_assoc();
+        $bNameStmt->close();
+        if ($bRow && !empty($bRow["batch_name"])) {
+            $batchLabel = $bRow["batch_name"];
+        }
+    }
+    $attTitle = $absentNum > 0
+        ? "Attendance Alert: {$batchLabel}"
+        : "Attendance Recorded: {$batchLabel}";
+    $attBody = "Date {$attendanceDate}: {$presentNum} present, {$absentNum} absent, {$excusedNum} excused.";
+    notifyAdmins(
+        $conn,
+        'attendance_alert',
+        'CLASSES',
+        $attTitle,
+        $attBody,
+        'attendance',
+        $batchId,
+        $batchId,
+        "att_{$batchId}_{$attendanceDate}_" . time()
+    );
+}
 
 respond(true, "Attendance successfully recorded for {$successCount} student(s).", 200, [
     "batch_id" => $batchId,
